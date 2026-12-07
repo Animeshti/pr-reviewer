@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from app.config import get_settings
 from app.db import check_db
 from app.queue import check_redis
+from app.webhooks import router as webhook_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -14,6 +15,7 @@ logger = logging.getLogger("pr-reviewer")
 
 settings = get_settings()
 app = FastAPI(title="AI PR Reviewer", version="0.1.0")
+app.include_router(webhook_router)
 
 
 @app.get("/health")
