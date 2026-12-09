@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # LLM
-    llm_api_key: str = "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"
+    llm_api_key: str = ""
     llm_base_url: str = "https://integrate.api.nvidia.com/v1"
     llm_model: str = "nvidia/nemotron-3-ultra-550b-a55b"
     llm_timeout_seconds: int = 120
@@ -16,10 +16,12 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+pg8000://reviewer:reviewer@localhost:5432/reviewer"
     redis_url: str = "redis://localhost:6379/0"
 
-    # GitHub App (used from Day 4)
+    # GitHub App
     github_app_id: str = ""
     github_webhook_secret: str = ""
     github_private_key_path: str = "./secrets/github-app.pem"
+    # Optional: the PEM text itself (for hosts without secret files)
+    github_private_key: str = ""
 
     app_env: str = "development"
 

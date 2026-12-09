@@ -1,10 +1,11 @@
 import json
 import logging
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 
 from app.config import get_settings
 from app.github import verify_signature
+from app.pr_events import process_pr_event
 
 logger = logging.getLogger("pr-reviewer.webhooks")
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
@@ -16,6 +17,7 @@ REVIEWABLE_ACTIONS = {"opened", "synchronize", "reopened", "ready_for_review"}
 @router.post("/github", status_code=202)
 async def github_webhook(
     request: Request,
+    background_tasks: BackgroundTasks,
     x_hub_signature_256: str | None = Header(default=None),
     x_github_event: str | None = Header(default=None),
     x_github_delivery: str | None = Header(default=None),
@@ -58,5 +60,7 @@ async def github_webhook(
         "action": action,
     }
     logger.info("Accepted PR event: %s", job)
-    # Day 6: enqueue `job` for the background worker here.
+    # Answer GitHub immediately; the work runs after the response is sent.
+    # (Replaced by a real queue + worker later.)
+    background_tasks.add_task(process_pr_event, job)
     return {"status": "accepted", **job}

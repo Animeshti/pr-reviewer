@@ -12,9 +12,15 @@ SECRET = "test-secret"
 client = TestClient(app)
 
 
+SCHEDULED: list[dict] = []
+
+
 @pytest.fixture(autouse=True)
 def set_secret(monkeypatch):
     monkeypatch.setattr(get_settings(), "github_webhook_secret", SECRET)
+    # never hit the real GitHub API from tests
+    SCHEDULED.clear()
+    monkeypatch.setattr("app.webhooks.process_pr_event", SCHEDULED.append)
 
 
 def sign(body: bytes, secret: str = SECRET) -> str:
@@ -77,6 +83,20 @@ def test_opened_pr_accepted():
     assert data["pr_number"] == 7
     assert data["head_sha"] == "deadbeef"
     assert data["installation_id"] == 99
+
+
+def test_accepted_pr_schedules_processing():
+    post(pr_payload("opened"), "pull_request")
+    assert len(SCHEDULED) == 1
+    assert SCHEDULED[0]["repo"] == "octo/demo"
+    assert SCHEDULED[0]["pr_number"] == 7
+
+
+def test_ignored_events_schedule_nothing():
+    post(pr_payload("closed"), "pull_request")
+    post(pr_payload("opened", draft=True), "pull_request")
+    post({"zen": "hi"}, "ping")
+    assert SCHEDULED == []
 
 
 def test_closed_pr_ignored():
