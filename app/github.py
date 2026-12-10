@@ -98,3 +98,25 @@ def post_pr_comment(token: str, repo: str, pr_number: int, body: str) -> dict:
     )
     r.raise_for_status()
     return r.json()
+
+
+def post_review(
+    token: str,
+    repo: str,
+    pr_number: int,
+    commit_id: str | None,
+    body: str,
+    comments: list[dict],
+) -> dict:
+    """Post one review with inline comments (event=COMMENT, so it never blocks merging)."""
+    payload: dict = {"body": body, "event": "COMMENT", "comments": comments}
+    if commit_id:
+        payload["commit_id"] = commit_id
+    r = httpx.post(
+        f"{GITHUB_API}/repos/{repo}/pulls/{pr_number}/reviews",
+        headers=_headers(token),
+        json=payload,
+        timeout=30,
+    )
+    r.raise_for_status()
+    return r.json()

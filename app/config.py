@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://integrate.api.nvidia.com/v1"
     llm_model: str = "nvidia/nemotron-3-ultra-550b-a55b"
     llm_timeout_seconds: int = 120
+    llm_max_tokens: int = 6144  # reasoning models spend tokens thinking first
+    review_max_diff_chars: int = 60000
 
     # Infra
     database_url: str = "postgresql+pg8000://reviewer:reviewer@localhost:5432/reviewer"

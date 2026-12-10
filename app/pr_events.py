@@ -1,41 +1,37 @@
 import logging
 
-from app.github import fetch_pr_diff, get_installation_token, post_pr_comment
+import httpx
+
+from app.github import fetch_pr_diff, get_installation_token, post_pr_comment, post_review
+from app.reviewer import format_comment, format_fallback, format_summary, review_diff
 
 logger = logging.getLogger("pr-reviewer.pr_events")
-
-
-def summarize_diff(diff: str) -> dict:
-    """Count files, added lines and removed lines in a unified diff."""
-    files = additions = deletions = 0
-    for line in diff.splitlines():
-        if line.startswith("diff --git"):
-            files += 1
-        elif line.startswith("+") and not line.startswith("+++"):
-            additions += 1
-        elif line.startswith("-") and not line.startswith("---"):
-            deletions += 1
-    return {"files": files, "additions": additions, "deletions": deletions}
 
 
 def process_pr_event(job: dict) -> None:
     """Runs after the webhook has already answered 202.
 
-    Day 3 stand-in: proves the full GitHub round trip works (auth -> diff -> comment).
-    The Nemotron review replaces the comment body in a later step.
+    auth -> fetch diff -> LLM review -> post inline review comments.
     """
     try:
+        repo, pr_number = job["repo"], job["pr_number"]
         token = get_installation_token(job["installation_id"])
-        diff = fetch_pr_diff(token, job["repo"], job["pr_number"])
-        stats = summarize_diff(diff)
-        body = (
-            "**AI PR Reviewer is connected.**\n\n"
-            f"Received this pull request at `{(job.get('head_sha') or '')[:7]}`: "
-            f"{stats['files']} file(s) changed, "
-            f"+{stats['additions']} / -{stats['deletions']} lines. "
-            "Code review comments will appear here soon."
+        diff = fetch_pr_diff(token, repo, pr_number)
+
+        outcome = review_diff(diff)
+        comments = [
+            {"path": f.path, "line": f.line, "side": "RIGHT", "body": format_comment(f)}
+            for f in outcome.inline
+        ]
+        try:
+            post_review(token, repo, pr_number, job.get("head_sha"), format_summary(outcome), comments)
+        except httpx.HTTPStatusError:
+            logger.exception("GitHub rejected the inline review; posting a single comment instead")
+            post_pr_comment(token, repo, pr_number, format_fallback(outcome))
+
+        logger.info(
+            "Reviewed %s#%s: %d inline, %d unplaced, truncated=%s",
+            repo, pr_number, len(outcome.inline), len(outcome.unplaced), outcome.truncated,
         )
-        post_pr_comment(token, job["repo"], job["pr_number"], body)
-        logger.info("Posted comment on %s#%s (%s)", job["repo"], job["pr_number"], stats)
     except Exception:
         logger.exception("Failed to process PR event: %s", job)
