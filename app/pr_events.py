@@ -16,7 +16,6 @@ FAILURE_COMMENT = (
     "temporary error. Pushing a new commit will trigger another attempt."
 )
 
-
 def _safe(fn, *args, **kwargs):
     """DB bookkeeping must never stop a review from being posted."""
     try:
