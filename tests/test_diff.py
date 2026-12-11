@@ -1,4 +1,6 @@
-from app.diff import commentable_lines, parse_diff, render_for_review
+from app.diff import commentable_lines, parse_diff, render_for_review 
+
+from app.diff import added_lines, parse_diff
 
 DIFF = "\n".join(
     [
@@ -33,7 +35,19 @@ DIFF = "\n".join(
         "-old",
         "+new",
     ]
-)
+) 
+
+
+def test_added_lines_excludes_context():
+    diff = """diff --git a/a.py b/a.py
+--- a/a.py
++++ b/a.py
+@@ -1,2 +1,3 @@
+ keep = 1
++new = 2
+ tail = 3
+"""
+    assert added_lines(parse_diff(diff)) == {("a.py", 2)}
 
 
 def test_parse_tracks_new_line_numbers():

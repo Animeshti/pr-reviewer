@@ -1,5 +1,9 @@
 import json
-import logging
+import logging 
+import asyncio
+import os
+
+from app import db
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 
@@ -49,7 +53,17 @@ async def github_webhook(
     if action not in REVIEWABLE_ACTIONS:
         return {"status": "ignored", "reason": f"action '{action}' not reviewable"}
     if pr.get("draft"):
-        return {"status": "ignored", "reason": "draft pull request"}
+        return {"status": "ignored", "reason": "draft pull request"} 
+
+    if x_github_delivery and os.getenv("DEDUPE_WEBHOOKS", "true").lower() != "false":
+        try:
+            is_new = await asyncio.to_thread(db.claim_delivery, x_github_delivery, "pull_request")
+        except Exception:
+            logger.exception("Dedupe check failed; processing anyway")
+            is_new = True  # fail open: a DB outage must not stop reviews
+        if not is_new:
+            logger.info("Duplicate delivery %s ignored", x_github_delivery)
+            return {"status": "ignored", "reason": "duplicate delivery"}
 
     job = {
         "delivery_id": x_github_delivery,

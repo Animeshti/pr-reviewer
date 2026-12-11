@@ -1,6 +1,6 @@
 import hashlib
 import hmac
-import json
+import json 
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +12,12 @@ SECRET = "test-secret"
 client = TestClient(app)
 
 
-SCHEDULED: list[dict] = []
+SCHEDULED: list[dict] = [] 
+
+
+@pytest.fixture(autouse=True)
+def _no_db(monkeypatch):
+    monkeypatch.setattr("app.webhooks.db.claim_delivery", lambda *a, **k: True)
 
 
 @pytest.fixture(autouse=True)

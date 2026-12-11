@@ -149,4 +149,16 @@ def render_for_review(files: list[FileDiff], max_chars: int) -> tuple[str, bool,
         included += 1
         total += len(text) + 2
 
-    return "\n\n".join(parts), truncated, included
+    return "\n\n".join(parts), truncated, included 
+
+def added_lines(files: list[FileDiff]) -> set[tuple[str, int]]:
+    """(path, line) pairs this PR actually added (not context lines)."""
+    out: set[tuple[str, int]] = set()
+    for f in files:
+        if not f.reviewable:
+            continue
+        for h in f.hunks:
+            for line in h.lines:
+                if line.kind == "add":
+                    out.add((f.path, line.new_line))
+    return out

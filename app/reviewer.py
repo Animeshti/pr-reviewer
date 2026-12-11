@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError, field_validator
 
+from app.diff import added_lines, commentable_lines, parse_diff, render_for_review
+
 from app.config import get_settings
 from app.diff import commentable_lines, parse_diff, render_for_review
 from app.llm import LLMClient
@@ -137,7 +139,8 @@ class ReviewOutcome:
     files: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
-    prompt_version: str = ""
+    prompt_version: str = "" 
+    skipped_unchanged: int = 0
 
 
 def extract_json(text: str) -> dict:
@@ -237,18 +240,22 @@ def review_diff(
         raise ReviewParseError(f"model did not return valid JSON: {last_error}")
 
     valid = commentable_lines(files)
+    added = added_lines(files)
     findings = select_findings(result.findings, min_confidence, min_severity)
-    inline, unplaced = [], []
+    inline, unplaced, skipped = [], [], 0
     for f in findings:
         path = f.path[2:] if f.path.startswith(("a/", "b/")) and (f.path[2:], f.line) in valid else f.path
-        if (path, f.line) in valid:
-            inline.append(f.model_copy(update={"path": path}))
-        else:
+        if (path, f.line) not in valid:
             unplaced.append(f)
+        elif (path, f.line) not in added:
+            skipped += 1  # defect on code this PR did not change
+            logger.info("Skipped finding on unchanged line %s:%s", path, f.line)
+        else:
+            inline.append(f.model_copy(update={"path": path}))
 
     return ReviewOutcome(
         result=result, inline=inline, unplaced=unplaced, truncated=truncated, files=included,
-        tokens_in=tokens_in, tokens_out=tokens_out, prompt_version=prompt_version,
+        tokens_in=tokens_in, tokens_out=tokens_out, prompt_version=prompt_version,skipped_unchanged=skipped,
     )
 
 
