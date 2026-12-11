@@ -1,9 +1,15 @@
 import httpx
-
+import pytest
 from app import pr_events
 from app.reviewer import Finding, ReviewOutcome, ReviewResult
 
-JOB = {"installation_id": 9, "repo": "octo/demo", "pr_number": 4, "head_sha": "abc1234"}
+JOB = {"installation_id": 9, "repo": "octo/demo", "pr_number": 4, "head_sha": "abc1234"} 
+
+@pytest.fixture(autouse=True)
+def _fake_db(monkeypatch):
+    monkeypatch.setattr("app.pr_events.db.start_review", lambda *a, **k: 1)
+    for name in ("finish_review", "fail_review", "release_delivery"):
+        monkeypatch.setattr(f"app.pr_events.db.{name}", lambda *a, **k: None)
 
 
 def outcome():
