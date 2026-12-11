@@ -5,12 +5,15 @@ import pytest
 
 from app.reviewer import (
     MAX_FINDINGS,
+    PROMPTS,
+    Finding,
     ReviewParseError,
     extract_json,
     format_comment,
     format_summary,
     parse_review,
     review_diff,
+    select_findings,
 )
 
 DIFF = "\n".join(
@@ -31,9 +34,11 @@ class FakeLLM:
     def __init__(self, *replies):
         self.replies = list(replies)
         self.calls = 0
+        self.system = None
 
     def complete(self, prompt, system=None, max_tokens=0, temperature=0.0):
         self.calls += 1
+        self.system = system
         text = self.replies.pop(0)
         return SimpleNamespace(text=text, prompt_tokens=10, completion_tokens=5, model="fake")
 
@@ -132,3 +137,51 @@ def test_formatting():
 def test_summary_when_clean():
     outcome = review_diff(DIFF, FakeLLM(reply(summary="Looks good.")))
     assert "No issues found" in format_summary(outcome)
+
+
+def test_confidence_is_normalised():
+    def conf(v):
+        return Finding(path="a.py", line=1, comment="x", confidence=v).confidence
+
+    assert conf(0.8) == 0.8
+    assert conf("0.7") == 0.7
+    assert conf(85) == 0.85  # model used a 0-100 scale
+    assert conf("high") == 0.9
+    assert conf("???") == 1.0  # unparseable: do not filter the finding out
+    assert conf(-3) == 0.0
+
+
+def test_select_findings_filters_orders_and_caps():
+    fs = [
+        Finding(path="a.py", line=1, comment="x", severity="low", confidence=0.9),
+        Finding(path="a.py", line=2, comment="x", severity="critical", confidence=0.5),
+        Finding(path="a.py", line=3, comment="x", severity="high", confidence=0.95),
+        Finding(path="a.py", line=4, comment="x", severity="high", confidence=0.6),
+    ]
+    assert [f.line for f in select_findings(fs)] == [2, 3, 4, 1]
+    assert [f.line for f in select_findings(fs, min_confidence=0.7)] == [3, 1]
+    assert [f.line for f in select_findings(fs, min_severity="high")] == [2, 3, 4]
+    assert [f.line for f in select_findings(fs, 0.7, "high")] == [3]
+    many = [Finding(path="a.py", line=i, comment="x") for i in range(40)]
+    assert len(select_findings(many)) == MAX_FINDINGS
+
+
+def test_review_applies_thresholds_and_selects_prompt():
+    llm = FakeLLM(
+        reply(
+            finding(line=3, confidence=0.95),
+            finding(line=2, confidence=0.3),
+        )
+    )
+    outcome = review_diff(DIFF, llm, prompt_version="v1", min_confidence=0.7)
+    assert [f.line for f in outcome.inline] == [3]
+    assert llm.system == PROMPTS["v1"]
+    assert outcome.prompt_version == "v1"
+    assert len(outcome.result.findings) == 2  # unfiltered findings are still available
+
+
+def test_default_prompt_is_v2():
+    llm = FakeLLM(reply())
+    outcome = review_diff(DIFF, llm)
+    assert llm.system == PROMPTS["v2"] and outcome.prompt_version == "v2"
+    assert "confidence" in PROMPTS["v2"] and "confidence" not in PROMPTS["v1"]

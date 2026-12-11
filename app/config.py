@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = 120
     llm_max_tokens: int = 6144  # reasoning models spend tokens thinking first
     review_max_diff_chars: int = 60000
+    review_prompt_version: str = "v2"
+    review_min_confidence: float = 0.0  # tune with `python -m evals.rescore`
+    review_min_severity: str = "low"  # one of: critical, high, medium, low
 
     # Infra
     database_url: str = "postgresql+pg8000://reviewer:reviewer@localhost:5432/reviewer"
