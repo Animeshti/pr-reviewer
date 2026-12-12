@@ -1,10 +1,21 @@
 """Scoring: compare the reviewer's findings with the planted bugs."""
 from dataclasses import dataclass, field
+import os
 
 from app.reviewer import Finding, ReviewOutcome, select_findings
 from evals.cases import Case
 
-TOLERANCE = 2  # a finding within this many lines of a bug counts as catching it
+TOLERANCE = 2  # a finding within this many lines of a bug counts as catching it 
+
+REQUIRE_KEYWORDS = os.getenv("EVAL_LOOSE") != "1"
+
+
+def _mentions(f: Finding, keywords) -> bool:
+    if not (REQUIRE_KEYWORDS and keywords):
+        return True
+    text = " ".join(filter(None, [f.category, f.comment, f.suggestion, f.trigger])).lower()
+    return any(k in text for k in keywords)
+
 
 
 @dataclass
@@ -39,7 +50,10 @@ def score_findings(
         candidates = [
             (abs(f.line - bug["line"]), i)
             for i, f in enumerate(findings)
-            if i not in used and f.path == bug["path"] and abs(f.line - bug["line"]) <= tolerance
+            if i not in used
+            and f.path == bug["path"]
+            and abs(f.line - bug["line"]) <= tolerance
+            and _mentions(f, bug.get("keywords", ()))
         ]
         if candidates:
             distance, i = min(candidates)
@@ -54,7 +68,7 @@ def score_findings(
         case_id=case.id, clean=case.is_clean, bugs_total=len(bugs), bugs_detected=detected,
         bugs_exact=exact, findings_total=len(findings), findings_matched=len(used), missed=missed,
         latency=latency, tokens_in=tokens_in, tokens_out=tokens_out,
-    )
+    )  
 
 
 def score_case(

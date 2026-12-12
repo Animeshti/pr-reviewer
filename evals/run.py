@@ -60,6 +60,7 @@ def main() -> None:
 
     print(f"Running {len(cases)} cases, prompt {args.prompt}, {args.workers} workers...")
     llm = LLMClient()
+    llm._client = llm._client.with_options(max_retries=8)  # eval only: ride out 429s
     started = time.time()
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         scores = list(pool.map(lambda c: run_case(c, llm, args), cases))

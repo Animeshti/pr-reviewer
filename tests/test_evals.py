@@ -1,7 +1,14 @@
 from app.diff import commentable_lines, parse_diff
 from app.reviewer import Finding, ReviewOutcome, ReviewResult
-from evals.cases import CASES
-from evals.metrics import format_report, rescore, score_case, score_error, summarize
+from evals.cases import CASES 
+from evals.metrics import format_report, rescore, score_case, score_error, summarize 
+import pytest 
+from app.reviewer import Finding 
+
+@pytest.fixture(autouse=True)
+def _line_only_scoring(monkeypatch):
+    """The existing tests use placeholder findings, so score them by line only."""
+    monkeypatch.setattr("evals.metrics.REQUIRE_KEYWORDS", False)
 
 
 def test_dataset_is_big_enough_and_ids_unique():
@@ -118,4 +125,22 @@ def test_summary_metrics():
     assert 0 < s["f1"] < 1
     assert s["clean_cases"] == 1 and s["clean_noise_rate"] == 1.0
     assert "Bug catch rate" in format_report(s, scores)
-    assert b2 > b1
+    assert b2 > b1 
+
+def test_finding_must_mention_the_bug(monkeypatch):
+    monkeypatch.setattr("evals.metrics.REQUIRE_KEYWORDS", True)
+    case = next(c for c in CASES if c.id == "eval-input")
+    line = case.bugs[0]["line"]
+
+    unrelated = Finding(path=case.path, line=line, comment="variable name could be clearer")
+    assert score_case(case, outcome(unrelated), latency=1.0).bugs_detected == 0
+
+    relevant = Finding(path=case.path, line=line, comment="eval() runs arbitrary code")
+    assert score_case(case, outcome(relevant), latency=1.0).bugs_detected == 1
+
+
+def test_loose_mode_scores_by_line_only(monkeypatch):
+    monkeypatch.setattr("evals.metrics.REQUIRE_KEYWORDS", False)
+    case = next(c for c in CASES if c.id == "eval-input")
+    f = Finding(path=case.path, line=case.bugs[0]["line"], comment="anything")
+    assert score_case(case, outcome(f), latency=1.0).bugs_detected == 1

@@ -17,7 +17,7 @@ _url = make_url(settings.database_url)
 _local_hosts = {"localhost", "127.0.0.1", "db", None}
 
 # Cloud Postgres (Neon, etc.) requires SSL; local/docker Postgres doesn't.
-_connect_args = {}
+_connect_args = {"timeout": 15}
 if _url.host not in _local_hosts:
     _connect_args["ssl_context"] = ssl.create_default_context()
 

@@ -5,7 +5,9 @@ and the expected bug line is found automatically from a marker string, so the
 ground truth can never drift out of sync with the code.
 """
 import difflib
-from dataclasses import dataclass
+from dataclasses import dataclass 
+from evals.expectations import EXPECT 
+
 
 BASE_PY = '''import json
 import logging
@@ -53,6 +55,7 @@ class Case:
     new: str
     markers: tuple = ()  # one per planted bug; empty means a clean PR
     kind: str = ""
+    kinds: tuple = ()  # optional: one kind per marker, overrides `kind`
 
     @property
     def diff(self) -> str:
@@ -64,12 +67,26 @@ class Case:
 
     @property
     def is_clean(self) -> bool:
-        return not self.markers
+        return not self.markers 
 
+    @property
+    def bugs(self) -> list[dict]:
+        expect = EXPECT.get(self.id, ())
+        return [
+            {
+                "path": self.path,
+                "line": _line_of(self.new, m),
+                "kind": self.kinds[i] if i < len(self.kinds) else self.kind,
+                "keywords": tuple(expect[i]) if i < len(expect) else (),
+            }
+            for i, m in enumerate(self.markers)
+        ]
 
-def _py(id, kind, add, *markers, path="app/service.py"):
+    
+
+def _py(id, kind, add, *markers, path="app/service.py", kinds=()):
     new = BASE_PY.rstrip("\n") + "\n\n\n" + add.strip("\n") + "\n"
-    return Case(id=id, path=path, old=BASE_PY, new=new, markers=tuple(markers), kind=kind)
+    return Case(id=id, path=path, old=BASE_PY, new=new, markers=tuple(markers), kind=kind, kinds=kinds)
 
 
 def _js(id, kind, add, *markers, path="web/render.js"):
@@ -269,7 +286,8 @@ def export_report(conn, user_id, out_path):
     row = conn.execute("SELECT * FROM reports WHERE user = " + user_id).fetchone()
     f = open(out_path, "w")
     f.write(row[0])
-''', 'row = conn.execute("SELECT * FROM reports', 'f = open(out_path, "w")'),
+''', 'row = conn.execute("SELECT * FROM reports', 'f = open(out_path, "w")',
+       kinds=("sql_injection", "resource_leak")),
     # ---------------------------------------------------------------- clean PRs
     _clean("clean-safe-query", '''
 def find_user(conn, username):
@@ -337,4 +355,10 @@ def paginate(items, page, per_page=20):
         old="# Project\n\nA small service.\n",
         new="# Project\n\nA small service.\n\n## Running locally\n\nInstall the requirements, then start the server.\n",
     ),
-]
+] 
+
+
+
+from evals.hard_cases import HARD_CASES  # noqa: E402  (keep at the bottom)
+
+CASES.extend(HARD_CASES)
