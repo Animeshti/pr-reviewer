@@ -1,15 +1,11 @@
-import logging 
 import asyncio
- 
-from fastapi import FastAPI 
-
+import logging
 from contextlib import asynccontextmanager
 
-from app.db import check_db, init_db
-
+from fastapi import FastAPI
 
 from app.config import get_settings
-from app.db import check_db
+from app.db import check_db, init_db
 from app.queue import check_redis
 from app.webhooks import router as webhook_router
 
@@ -17,13 +13,18 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
-logger = logging.getLogger("pr-reviewer") 
+logger = logging.getLogger("pr-reviewer")
+
 
 class HealthCheckFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         return "/health" not in record.getMessage()
 
-logging.getLogger("uvicorn.access").addFilter(HealthCheckFilter()) 
+
+logging.getLogger("uvicorn.access").addFilter(HealthCheckFilter())
+
+settings = get_settings()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -33,10 +34,8 @@ async def lifespan(app: FastAPI):
         logger.exception("init_db failed; starting without tables")
     yield
 
-app = FastAPI(title="AI PR Reviewer", version="0.1.0", lifespan=lifespan)
 
-settings = get_settings()
-app = FastAPI(title="AI PR Reviewer", version="0.1.0")
+app = FastAPI(title="AI PR Reviewer", version="0.1.0", lifespan=lifespan)
 app.include_router(webhook_router)
 
 
