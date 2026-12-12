@@ -5,9 +5,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.config import get_settings
-from app.db import check_db, init_db
 from app.queue import check_redis
-from app.webhooks import router as webhook_router
+from app.webhooks import router as webhook_router 
+from fastapi import FastAPI, HTTPException, Response
+from app.db import check_db, init_db, stats
 
 logging.basicConfig(
     level=logging.INFO,
@@ -53,4 +54,35 @@ def ready() -> dict:
         "status": "ok" if (db_ok and redis_ok) else "degraded",
         "postgres": db_ok,
         "redis": redis_ok,
-    }
+    } 
+
+@app.get("/stats")
+async def review_stats() -> dict:
+    """Aggregate review counts, tokens and latency (no repo names or PR details)."""
+    try:
+        return await asyncio.to_thread(stats)
+    except Exception:
+        logger.exception("stats query failed")
+        raise HTTPException(status_code=503, detail="database unavailable")
+
+
+@app.get("/metrics")
+async def metrics() -> Response:
+    """Prometheus text format."""
+    s = await review_stats()
+    started = s["total"] - s["completed"] - s["failed"]
+    lines = [
+        "# HELP pr_reviewer_reviews_total Reviews by status.",
+        "# TYPE pr_reviewer_reviews_total counter",
+        f'pr_reviewer_reviews_total{{status="completed"}} {s["completed"]}',
+        f'pr_reviewer_reviews_total{{status="failed"}} {s["failed"]}',
+        f'pr_reviewer_reviews_total{{status="started"}} {started}',
+        "# HELP pr_reviewer_tokens_total LLM tokens used.",
+        "# TYPE pr_reviewer_tokens_total counter",
+        f'pr_reviewer_tokens_total{{kind="prompt"}} {s["prompt_tokens"]}',
+        f'pr_reviewer_tokens_total{{kind="completion"}} {s["completion_tokens"]}',
+        "# HELP pr_reviewer_review_latency_ms_avg Mean latency of completed reviews.",
+        "# TYPE pr_reviewer_review_latency_ms_avg gauge",
+        f'pr_reviewer_review_latency_ms_avg {s["avg_latency_ms"]:.0f}',
+    ]
+    return Response("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
