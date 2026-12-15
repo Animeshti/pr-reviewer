@@ -113,3 +113,5 @@ uvicorn app.main:app --reload
 - **Reviews run as in-process background tasks.** If the instance restarts mid-review, that review is lost. A queue and worker (Redis is already provisioned) is the next step.
 - **Latency is 13–26 s per review** and depends on the model endpoint. Large diffs are truncated.
 - **Not yet tested:** very large multi-file PRs, and diffs containing prompt-injection attempts (the prompt tells the model to ignore instructions inside the diff, but this has not been measured).
+
+| [#5 Add image converter](https://github.com/Animeshti/pr-reviewer-sandbox/pull/5) | `os.system` with an f-string filename | Flagged critical command injection, suggested `subprocess.run` with a list |
