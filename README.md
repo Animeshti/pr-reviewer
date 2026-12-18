@@ -2,6 +2,8 @@
 
 ![CI](https://github.com/Animeshti/pr-reviewer/actions/workflows/ci.yml/badge.svg)
 
+Built by Animesh Tiwari as a backend and AI engineering project: a deployed service whose accuracy is measured against a benchmark instead of judged by eye.
+
 A GitHub App that reviews pull requests with **NVIDIA Nemotron 3 Ultra** and posts inline review comments on the exact lines that need attention. It is deployed, tracks its own usage in Postgres, and is evaluated against a 55-case benchmark so claims about its accuracy can be checked.
 
 **Live service:** https://pr-reviewer-ej84.onrender.com (`/health`, `/stats`, `/metrics`, `/docs`)
@@ -16,6 +18,7 @@ The app is installed on a public sandbox repo, so every review below is real out
 | [#2 Add user lookup](https://github.com/Animeshti/pr-reviewer-sandbox/pull/2) | SQL built by string concatenation, hardcoded password | Flagged both as critical, with a parameterized-query fix |
 | [#3 Inventory reservation](https://github.com/Animeshti/pr-reviewer-sandbox/pull/3) | Check-then-act race on shared stock | Found the race, suggested a lock |
 | [#4 Add clamp helper](https://github.com/Animeshti/pr-reviewer-sandbox/pull/4) | Correct code | "No issues found" |
+| [#5 Add image converter](https://github.com/Animeshti/pr-reviewer-sandbox/pull/5) | `os.system` with an f-string filename | Flagged critical command injection, suggested `subprocess.run` with a list |
 
 ## How it works
 
@@ -36,7 +39,7 @@ flowchart LR
 1. **Webhook:** verifies the HMAC signature on the raw body, ignores drafts and irrelevant actions, and de-duplicates on GitHub's delivery id (stored in Postgres).
 2. **Auth:** signs a short-lived RS256 JWT as the GitHub App (pure-Python `rsa`) and exchanges it for an installation token.
 3. **Diff parsing:** fetches the PR diff and annotates every line with its new-file line number, so the model can point at an exact line. Lockfiles, images and other noise are skipped.
-4. **Review:** the model returns structured JSON findings (path, line, severity, category, confidence, trigger, suggestion), which are validated leniently so one malformed finding doesn't sink the review.
+4. **Review:** the model returns structured JSON findings (path, line, severity, category, confidence, trigger, suggestion). The model's endpoint does not offer a structured-output mode, so the prompt asks for JSON, the parser is lenient (one malformed finding doesn't sink the review), and a bad reply is retried once.
 5. **Filtering:** findings below the severity and confidence thresholds are dropped, and so are findings on lines the PR did not change.
 6. **Posting:** one GitHub review with inline comments. If GitHub rejects the inline review, it falls back to a single comment. If the run fails, the PR gets a short "couldn't complete the review" comment.
 7. **Bookkeeping:** every review is recorded (status, findings, tokens, latency, errors). Database failures never block a review from being posted.
@@ -68,13 +71,13 @@ python -m evals.rescore evals/results/<run>.json    # sweep thresholds without c
 
 ## In production
 
-Snapshot from the live service on 12 Dec 2026 (4 reviews, so treat it as a smoke test, not a statistic):
+Snapshot from the live service in December 2026 (7 reviews, so treat it as a smoke test, not a statistic):
 
 | Metric | Value |
 |---|---|
-| Reviews completed / failed | 4 / 0 |
-| Mean review latency | 17.4 s |
-| Tokens per review | about 600 in, 660 out |
+| Reviews completed / failed | 7 / 0 |
+| Mean review latency | 15.5 s |
+| Tokens per review | about 575 in, 550 out |
 
 Live numbers: `/stats` (JSON) and `/metrics` (Prometheus text format).
 
@@ -97,6 +100,8 @@ You need a GitHub App with pull request read/write permissions and a webhook poi
 | `REVIEW_MIN_SEVERITY`, `REVIEW_MIN_CONFIDENCE` | Findings below these are not posted |
 | `DEDUPE_WEBHOOKS` | Set to `false` to allow repeated redelivery while testing |
 
+Keep all of these in environment variables or untracked files (`.env` and `secrets/` are git-ignored). Never put a key in a code file.
+
 ```bash
 python -m pip install -r requirements.txt
 python -m pytest
@@ -110,8 +115,7 @@ uvicorn app.main:app --reload
 - **Noisy confidence scores.** The model reports 0.8 or higher on nearly everything, including wrong findings, so the confidence threshold has no effect. Severity is the only useful filter, and filtering to `high` and above loses real bugs.
 - **Run-to-run variance.** Noise on clean PRs moved between runs (7–25%) with identical code, which is why results are reported as ranges.
 - **Known weak spots:** query-in-a-loop patterns and catastrophic regex backtracking.
+- **Free trial model endpoint.** It uses NVIDIA's free trial API, which is rate-limited and not meant for confidential data, so install it only on public or demo repositories. A real deployment would need a paid or self-hosted model.
 - **Reviews run as in-process background tasks.** If the instance restarts mid-review, that review is lost. A queue and worker (Redis is already provisioned) is the next step.
 - **Latency is 13–26 s per review** and depends on the model endpoint. Large diffs are truncated.
 - **Not yet tested:** very large multi-file PRs, and diffs containing prompt-injection attempts (the prompt tells the model to ignore instructions inside the diff, but this has not been measured).
-
-| [#5 Add image converter](https://github.com/Animeshti/pr-reviewer-sandbox/pull/5) | `os.system` with an f-string filename | Flagged critical command injection, suggested `subprocess.run` with a list |
